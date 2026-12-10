@@ -11,7 +11,14 @@ import {
 	useNavigation,
 } from '@clayui/shared';
 import classNames from 'classnames';
-import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
+import React, {
+	useCallback,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react';
 import warning from 'warning';
 
 import {Collection, useCollection} from '../collection';
@@ -158,6 +165,106 @@ function depthActive<T extends Record<string, any>>(
 	});
 }
 
+function findKey(has: (key: React.Key) => boolean, key?: React.Key) {
+	if (key === undefined) {
+		return undefined;
+	}
+
+	if (has(key)) {
+		return key;
+	}
+
+	return has(String(key)) ? String(key) : undefined;
+}
+
+function getItemKey<T extends Record<string, any> | string>(item: T) {
+	if (typeof item === 'string') {
+		return item;
+	}
+
+	return (item['_key'] ?? item['id']) as React.Key | undefined;
+}
+
+function getItemPath<T extends Record<string, any> | string>(
+	items: Array<T>,
+	match: (item: T) => boolean
+): Array<T> | null {
+	for (const item of items) {
+		if (match(item)) {
+			return [item];
+		}
+
+		if (typeof item !== 'string' && Array.isArray(item['items'])) {
+			const path = getItemPath(item['items'] as Array<T>, match);
+
+			if (path) {
+				return [item, ...path];
+			}
+		}
+	}
+
+	return null;
+}
+
+/**
+ * Returns the key of the active item or, when it is inside a collapsed item,
+ * of its outermost collapsed ancestor.
+ */
+function getTabStopCandidateKey<T extends Record<string, any> | string>({
+	active,
+	expandedKeys,
+	hasDepthActive,
+	items,
+}: {
+	active?: React.Key;
+	expandedKeys: Set<React.Key>;
+	hasDepthActive: boolean;
+	items?: Array<T>;
+}) {
+	if (!items) {
+		return active;
+	}
+
+	const match =
+		typeof active !== 'undefined'
+			? (item: T) => isSameKey(getItemKey(item), active)
+			: hasDepthActive
+				? (item: T) => typeof item !== 'string' && !!item['active']
+				: null;
+
+	const activePath = match ? getItemPath(items, match) : null;
+
+	if (!activePath) {
+		return undefined;
+	}
+
+	const collapsedItem = activePath
+		.slice(0, -1)
+		.find((item) => !isExpanded(item, expandedKeys));
+
+	return getItemKey(collapsedItem ?? activePath[activePath.length - 1]!);
+}
+
+function isExpanded<T extends Record<string, any> | string>(
+	item: T,
+	expandedKeys: Set<React.Key>
+) {
+	if (
+		typeof item !== 'string' &&
+		typeof item['initialExpanded'] === 'boolean'
+	) {
+		return item['initialExpanded'];
+	}
+
+	return (
+		findKey((key) => expandedKeys.has(key), getItemKey(item)) !== undefined
+	);
+}
+
+function isSameKey(key: React.Key | undefined, otherKey: React.Key) {
+	return key !== undefined && String(key) === String(otherKey);
+}
+
 function VerticalNav<T extends Record<string, any> | string>(
 	props: Props<T>
 ): JSX.Element & {
@@ -281,6 +388,37 @@ function VerticalNav<T extends Record<string, any> | string>({
 		return depthActive(items as Array<Record<string, any>>);
 	}, [active, items]);
 
+	// The tab stop is not taken from the order of the collection layout
+	// because nested collections register their items into it.
+
+	const tabStopCandidateKey = getTabStopCandidateKey({
+		active,
+		expandedKeys,
+		hasDepthActive: !!hasDepthActive,
+		items,
+	});
+
+	const fallbackTabStopKey =
+		items
+			?.map((item) => findKey(collection.hasItem, getItemKey(item)))
+			.find((key) => key !== undefined) ?? collection.getFirstItem().key;
+
+	const [tabStopKey, setTabStopKey] = useState<React.Key | undefined>(
+		tabStopCandidateKey ?? fallbackTabStopKey
+	);
+
+	// Nested items are registered only when their collection renders, after
+	// this component, so the candidate is checked again once they are mounted.
+	// It runs after every render because the registered items can change
+	// without any of the values above changing.
+
+	useLayoutEffect(() => {
+		setTabStopKey(
+			findKey(collection.hasItem, tabStopCandidateKey) ??
+				fallbackTabStopKey
+		);
+	});
+
 	const content = (
 		<Nav
 			{...navigationProps}
@@ -308,10 +446,10 @@ function VerticalNav<T extends Record<string, any> | string>({
 				}
 				close={close}
 				expandedKeys={expandedKeys}
-				firstKey={collection.getFirstItem().key}
 				focusedElement={navigationFocusedElement}
 				open={open}
 				spritemap={spritemap}
+				tabStopKey={tabStopKey}
 				toggle={toggle}
 			>
 				<Collection collection={collection} />
