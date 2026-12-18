@@ -58,7 +58,7 @@ html:not(#__):not(#___) body.cms-unified-sidebar:has(.cms-sidebar-container) {
 
 	@include media-breakpoint-up(lg) {
 		&.cms-sidebar-open .cadmin.control-menu-container {
-			padding-left: 280px;
+			padding-left: var(--unified-sidebar-width, 280px);
 		}
 	}
 }
