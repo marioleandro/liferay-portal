@@ -74,6 +74,20 @@ function getTrigger() {
 	)!;
 }
 
+type EndNavigateHandler = (event: {error?: Error}) => void;
+
+const endNavigateHandlers: Array<EndNavigateHandler> = [];
+
+const liferayOn = Liferay.on;
+
+Liferay.on = ((eventName: string, handler: EndNavigateHandler) => {
+	if (eventName === 'endNavigate') {
+		endNavigateHandlers.push(handler);
+	}
+
+	return liferayOn(eventName, handler);
+}) as typeof Liferay.on;
+
 function renderComponent(
 	props: Partial<React.ComponentProps<typeof CMSSidebar>> = {}
 ) {
@@ -155,14 +169,41 @@ describe('CMSSidebar', () => {
 		await checkAccessibility({bestPractices: true, context: container});
 	});
 
-	it('hides the page bar trigger while pinned', async () => {
+	it('announces the header title only after a successful navigation', async () => {
+		document.body.classList.add('cms-unified-sidebar');
+
+		document.body.insertAdjacentHTML(
+			'beforeend',
+			'<span data-qa-id="headerTitle"><h1 title="All">All</h1></span>'
+		);
+
 		renderComponent();
 
-		expect(getTrigger()).not.toBeVisible();
+		endNavigateHandlers.forEach((handler) => handler({}));
 
-		await userEvent.click(screen.getByLabelText('close-menu'));
+		expect(
+			await screen.findByText('All', {selector: '[aria-live="polite"]'})
+		).toBeInTheDocument();
 
-		expect(getTrigger()).toBeVisible();
+		endNavigateHandlers.forEach((handler) => handler({}));
+
+		expect(
+			await screen.findAllByText('All', {selector: '[aria-live="polite"]'})
+		).toHaveLength(1);
+
+		endNavigateHandlers.forEach((handler) =>
+			handler({error: new Error('timeout')})
+		);
+
+		await new Promise((resolve) => setTimeout(resolve, 200));
+
+		expect(
+			screen.queryByText('All', {selector: '[aria-live="polite"]'})
+		).not.toBeInTheDocument();
+
+		document.body.classList.remove('cms-unified-sidebar');
+
+		document.querySelector('[data-qa-id="headerTitle"]')?.remove();
 	});
 
 	it('keeps the focus on the toggle when unpinned from it', async () => {
@@ -257,7 +298,7 @@ describe('CMSSidebar', () => {
 	it('shows the CMS product icon in the header of the peek', async () => {
 		renderComponent({visible: false});
 
-		await userEvent.hover(getTrigger());
+		await userEvent.hover(screen.getByLabelText('pin-menu'));
 
 		expect(
 			screen.getByLabelText('pin-menu').querySelector('img')
@@ -267,17 +308,14 @@ describe('CMSSidebar', () => {
 		);
 	});
 
-	it('toggles from the page bar trigger', async () => {
+	it('leaves the page bar trigger to the sidebar fragment', () => {
 		renderComponent({visible: false});
 
 		const trigger = getTrigger();
 
-		expect(trigger).not.toBeDisabled();
-		expect(trigger).toHaveAttribute('aria-controls', 'navigationId');
-		expect(trigger).toHaveAttribute('aria-expanded', 'false');
+		expect(trigger).toBeDisabled();
+		expect(trigger).not.toHaveAttribute('aria-controls');
 
-		await userEvent.click(trigger);
-
-		expect(trigger).toHaveAttribute('aria-expanded', 'true');
+		expect(screen.getAllByLabelText('pin-menu')).toHaveLength(1);
 	});
 });

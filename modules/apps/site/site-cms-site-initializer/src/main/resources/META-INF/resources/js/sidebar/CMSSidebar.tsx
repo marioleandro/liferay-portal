@@ -12,12 +12,9 @@ import {
 	UnifiedSidebarNavigation,
 	UnifiedSidebarSearchInput,
 	countUnifiedSidebarItems,
-	useUnifiedSidebarAnnouncement,
 	useUnifiedSidebarExpandedKeys,
 	useUnifiedSidebarFilter,
-	useUnifiedSidebarFocusReturn,
 	useUnifiedSidebarPageVisibility,
-	useUnifiedSidebarShortcut,
 } from 'frontend-js-components-web';
 import {navigate, sub} from 'frontend-js-web';
 import React, {useEffect, useMemo, useState} from 'react';
@@ -68,11 +65,12 @@ type PanelProps = {
 	open: boolean;
 	sections: Array<Section>;
 	showBanner: boolean;
+	togglerContainer?: Element | null;
 };
 
 type InteractiveProps = Omit<
 	PanelProps,
-	'backdrop' | 'onAddSpace' | 'onOpenChange' | 'open'
+	'backdrop' | 'onAddSpace' | 'onOpenChange' | 'open' | 'togglerContainer'
 > & {
 	sidebarStateSessionKey: string;
 	visible: boolean;
@@ -83,8 +81,6 @@ type Props = InteractiveProps & {
 };
 
 const SPACES_ITEM_ID = 'spaces';
-
-const TRIGGER_SELECTOR = '.cms-control-menu .sidebar-toggle';
 
 function getPageBar() {
 
@@ -99,16 +95,6 @@ function getPageBar() {
 			Liferay.Language.get('content-hub'),
 	};
 }
-
-function getTrigger() {
-	return document.querySelector<HTMLButtonElement>(TRIGGER_SELECTOR);
-}
-
-const TRIGGER_REF = {
-	get current() {
-		return getTrigger();
-	},
-};
 
 function usePageBar() {
 	const [pageBar, setPageBar] = useState(getPageBar);
@@ -139,6 +125,50 @@ function usePageBar() {
 	}, [pageBar]);
 
 	return pageBar;
+}
+
+const ANNOUNCEMENT_DELAY = 100;
+
+let headerTitleAnnouncerAttached = false;
+
+function attachHeaderTitleAnnouncer() {
+	if (headerTitleAnnouncerAttached) {
+		return;
+	}
+
+	headerTitleAnnouncerAttached = true;
+
+	const liveRegion = document.createElement('span');
+
+	liveRegion.className = 'sr-only';
+	liveRegion.setAttribute('aria-live', 'polite');
+
+	Liferay.on('endNavigate', (event: {error?: unknown}) => {
+		liveRegion.textContent = '';
+
+		if (
+			event?.error ||
+			!document.body.classList.contains('cms-unified-sidebar')
+		) {
+			return;
+		}
+
+		const headerTitle = document.querySelector<HTMLElement>(
+			'[data-qa-id="headerTitle"] h1'
+		)?.title;
+
+		if (!headerTitle) {
+			return;
+		}
+
+		if (!liveRegion.isConnected) {
+			document.body.appendChild(liveRegion);
+		}
+
+		setTimeout(() => {
+			liveRegion.textContent = headerTitle;
+		}, ANNOUNCEMENT_DELAY);
+	});
 }
 
 function toNavigationItems(
@@ -265,6 +295,7 @@ function CMSSidebarPanel({
 	open,
 	sections,
 	showBanner,
+	togglerContainer,
 }: PanelProps) {
 	const pageBar = usePageBar();
 
@@ -303,6 +334,7 @@ function CMSSidebarPanel({
 			onOpenChange={onOpenChange}
 			open={open}
 			testId="cmsSidebar"
+			togglerContainer={togglerContainer}
 		>
 			<UnifiedSidebar.Top>
 				<UnifiedSidebarSearchInput onChange={setQuery} />
@@ -396,103 +428,22 @@ function InteractiveCMSSidebar({
 		[navigationId]
 	);
 
-	useEffect(
-		function listenToTrigger() {
-
-			// Stop the click before the old sidebar fragment's own handler
-			// toggles its menu. Remove with that fragment.
-
-			const handleClick = (event: MouseEvent) => {
-				const trigger = getTrigger();
-
-				if (!trigger?.contains(event.target as Node)) {
-					return;
-				}
-
-				event.stopPropagation();
-
-				updateVisible(!visible);
-			};
-
-			document.addEventListener('click', handleClick, {capture: true});
-
-			return () =>
-				document.removeEventListener('click', handleClick, {
-					capture: true,
-				});
-		},
-		[updateVisible, visible]
-	);
-
-	useEffect(
-		function syncTrigger() {
-			const trigger = getTrigger();
-
-			if (!trigger) {
-				return;
-			}
-
-			trigger.hidden = visible;
-
-			trigger.removeAttribute('disabled');
-
-			trigger.setAttribute('aria-controls', navigationId);
-			trigger.setAttribute('aria-keyshortcuts', 'Control+Alt+M');
-
-			const [openIcon, closedIcon] =
-				trigger.querySelectorAll('.inline-item');
-
-			openIcon?.classList.toggle('hide', !visible);
-			closedIcon?.classList.toggle('hide', visible);
-
-			trigger.setAttribute('aria-expanded', String(visible));
-			trigger.setAttribute('aria-pressed', String(visible));
-			trigger.setAttribute(
-				'title',
-				(visible
-					? trigger.dataset.titleclose
-					: trigger.dataset.titleopen) ?? ''
-			);
-		},
-		[navigationId, visible]
-	);
-
-	const trackFocus = useUnifiedSidebarFocusReturn({
-		buttonRef: TRIGGER_REF,
-		navigationId,
-		visible,
-	});
-
-	const changeVisible = (visible: boolean) => {
-		trackFocus(visible);
-
-		updateVisible(visible);
-	};
-
-	const {announceNextChange, announcement} =
-		useUnifiedSidebarAnnouncement(visible);
-
-	useUnifiedSidebarShortcut(navigationId, () => {
-		announceNextChange();
-
-		changeVisible(!visible);
-	});
+	useEffect(() => {
+		attachHeaderTitleAnnouncer();
+	}, []);
 
 	return (
-		<>
-			<CMSSidebarPanel
-				{...panelProps}
-				backdrop={overlay}
-				navigationId={navigationId}
-				onAddSpace={navigate}
-				onOpenChange={changeVisible}
-				open={visible}
-			/>
-
-			<span aria-live="polite" className="sr-only">
-				{announcement}
-			</span>
-		</>
+		<CMSSidebarPanel
+			{...panelProps}
+			backdrop={overlay}
+			navigationId={navigationId}
+			onAddSpace={navigate}
+			onOpenChange={updateVisible}
+			open={visible}
+			togglerContainer={document.getElementById(
+				'com_liferay_site_cms_site_initializer_cms_sidebar_toggler_container'
+			)}
+		/>
 	);
 }
 

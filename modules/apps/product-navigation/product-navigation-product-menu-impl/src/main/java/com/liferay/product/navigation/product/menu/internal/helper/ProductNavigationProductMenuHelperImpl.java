@@ -12,6 +12,7 @@ import com.liferay.application.list.display.context.logic.PanelCategoryHelper;
 import com.liferay.application.list.util.PanelCategoryRegistryUtil;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
+import com.liferay.portal.kernel.feature.flag.FeatureFlagManagerUtil;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.model.User;
@@ -93,7 +94,11 @@ public class ProductNavigationProductMenuHelperImpl
 
 		Group scopeGroup = themeDisplay.getScopeGroup();
 
-		if (scopeGroup.isDepot()) {
+		if (scopeGroup.isDepot() ||
+			(scopeGroup.isCMS() &&
+			 FeatureFlagManagerUtil.isEnabled(
+				 scopeGroup.getCompanyId(), "LPD-88120"))) {
+
 			return false;
 		}
 
