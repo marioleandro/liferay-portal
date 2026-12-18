@@ -7,8 +7,11 @@ package com.liferay.product.navigation.control.menu.manager.test;
 
 import com.liferay.arquillian.extension.junit.bridge.junit.Arquillian;
 import com.liferay.layout.admin.constants.LayoutAdminPortletKeys;
+import com.liferay.layout.page.template.model.LayoutPageTemplateEntry;
+import com.liferay.layout.page.template.service.LayoutPageTemplateEntryLocalService;
 import com.liferay.layout.test.util.LayoutTestUtil;
 import com.liferay.portal.kernel.model.Group;
+import com.liferay.portal.kernel.model.GroupConstants;
 import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.model.Role;
 import com.liferay.portal.kernel.model.User;
@@ -16,6 +19,8 @@ import com.liferay.portal.kernel.model.UserGroup;
 import com.liferay.portal.kernel.model.role.RoleConstants;
 import com.liferay.portal.kernel.security.permission.PermissionCheckerFactoryUtil;
 import com.liferay.portal.kernel.service.CompanyLocalService;
+import com.liferay.portal.kernel.service.GroupLocalService;
+import com.liferay.portal.kernel.service.LayoutLocalService;
 import com.liferay.portal.kernel.service.ResourcePermissionServiceUtil;
 import com.liferay.portal.kernel.service.RoleLocalService;
 import com.liferay.portal.kernel.service.UserLocalService;
@@ -31,6 +36,7 @@ import com.liferay.portal.kernel.util.Constants;
 import com.liferay.portal.kernel.util.HashMapBuilder;
 import com.liferay.portal.kernel.util.Portal;
 import com.liferay.portal.kernel.util.WebKeys;
+import com.liferay.portal.test.rule.FeatureFlag;
 import com.liferay.portal.test.rule.Inject;
 import com.liferay.portal.test.rule.LiferayIntegrationTestRule;
 import com.liferay.portal.test.rule.PermissionCheckerMethodTestRule;
@@ -69,6 +75,54 @@ public class ProductNavigationControlMenuManagerTest {
 		_group = GroupTestUtil.addGroup();
 
 		_layout = LayoutTestUtil.addTypeContentLayout(_group);
+	}
+
+	@FeatureFlag("LPD-88120")
+	@Test
+	public void testIsShowControlMenuWithAdministratorInCMSContentLayout()
+		throws Exception {
+
+		_layout = LayoutTestUtil.addTypeContentLayout(
+			_groupLocalService.getGroup(
+				TestPropsValues.getCompanyId(), GroupConstants.CMS));
+
+		try {
+			Assert.assertFalse(
+				_productNavigationControlMenuManager.isShowControlMenu(
+					_getHttpServletRequest(
+						Collections.emptyMap(), TestPropsValues.getUser())));
+
+			_setMasterLayout("cms-master");
+
+			Assert.assertTrue(
+				_productNavigationControlMenuManager.isShowControlMenu(
+					_getHttpServletRequest(
+						Collections.emptyMap(), TestPropsValues.getUser())));
+		}
+		finally {
+			_layoutLocalService.deleteLayout(_layout);
+		}
+	}
+
+	@Test
+	public void testIsShowControlMenuWithAdministratorInCMSContentLayoutWithFeatureFlagDisabled()
+		throws Exception {
+
+		_layout = LayoutTestUtil.addTypeContentLayout(
+			_groupLocalService.getGroup(
+				TestPropsValues.getCompanyId(), GroupConstants.CMS));
+
+		try {
+			_setMasterLayout("cms-master");
+
+			Assert.assertFalse(
+				_productNavigationControlMenuManager.isShowControlMenu(
+					_getHttpServletRequest(
+						Collections.emptyMap(), TestPropsValues.getUser())));
+		}
+		finally {
+			_layoutLocalService.deleteLayout(_layout);
+		}
 	}
 
 	@Test
@@ -220,7 +274,7 @@ public class ProductNavigationControlMenuManagerTest {
 			PermissionCheckerFactoryUtil.create(user));
 		themeDisplay.setRealUser(TestPropsValues.getUser());
 		themeDisplay.setRequest(mockHttpServletRequest);
-		themeDisplay.setScopeGroupId(_group.getGroupId());
+		themeDisplay.setScopeGroupId(_layout.getGroupId());
 		themeDisplay.setSignedIn(true);
 		themeDisplay.setUser(user);
 
@@ -232,13 +286,36 @@ public class ProductNavigationControlMenuManagerTest {
 		return mockHttpServletRequest;
 	}
 
+	private void _setMasterLayout(String layoutPageTemplateEntryKey)
+		throws Exception {
+
+		LayoutPageTemplateEntry layoutPageTemplateEntry =
+			_layoutPageTemplateEntryLocalService.fetchLayoutPageTemplateEntry(
+				_layout.getGroupId(), layoutPageTemplateEntryKey);
+
+		_layout = _layoutLocalService.updateMasterLayoutPageTemplateEntryERC(
+			_layout.getGroupId(), _layout.isPrivateLayout(),
+			_layout.getLayoutId(),
+			layoutPageTemplateEntry.getExternalReferenceCode());
+	}
+
 	@Inject
 	private CompanyLocalService _companyLocalService;
 
 	@DeleteAfterTestRun
 	private Group _group;
 
+	@Inject
+	private GroupLocalService _groupLocalService;
+
 	private Layout _layout;
+
+	@Inject
+	private LayoutLocalService _layoutLocalService;
+
+	@Inject
+	private LayoutPageTemplateEntryLocalService
+		_layoutPageTemplateEntryLocalService;
 
 	@Inject
 	private MenuAccessConfigurationManager _menuAccessConfigurationManager;
