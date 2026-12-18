@@ -12,6 +12,7 @@ import com.liferay.application.list.display.context.logic.PanelCategoryHelper;
 import com.liferay.application.list.util.PanelCategoryRegistryUtil;
 import com.liferay.petra.string.StringBundler;
 import com.liferay.petra.string.StringPool;
+import com.liferay.portal.kernel.feature.flag.FeatureFlagManagerUtil;
 import com.liferay.portal.kernel.model.Group;
 import com.liferay.portal.kernel.model.Layout;
 import com.liferay.portal.kernel.model.User;
@@ -78,6 +79,25 @@ public class ProductNavigationProductMenuHelperImpl
 		return true;
 	}
 
+	private boolean _isCMSUnifiedSidebarSite(ThemeDisplay themeDisplay) {
+		Group scopeGroup = themeDisplay.getScopeGroup();
+
+		if (!scopeGroup.isCMS() ||
+			!FeatureFlagManagerUtil.isEnabled(
+				scopeGroup.getCompanyId(), "LPD-88120")) {
+
+			return false;
+		}
+
+		Layout layout = themeDisplay.getLayout();
+
+		if ((layout != null) && layout.isTypeControlPanel()) {
+			return false;
+		}
+
+		return true;
+	}
+
 	private boolean _isShowProductMenu(ThemeDisplay themeDisplay) {
 		if (!themeDisplay.isSignedIn()) {
 			return false;
@@ -93,7 +113,7 @@ public class ProductNavigationProductMenuHelperImpl
 
 		Group scopeGroup = themeDisplay.getScopeGroup();
 
-		if (scopeGroup.isDepot()) {
+		if (scopeGroup.isDepot() || _isCMSUnifiedSidebarSite(themeDisplay)) {
 			return false;
 		}
 
